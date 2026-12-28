@@ -1,0 +1,46 @@
+# Rebuild the lab PDF(s) whenever the markdown changes on main, and commit them.
+# The PDF can never fall behind the markdown.
+name: build-pdf
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**.md"
+      - "**/src/**"
+      - "tools/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-pdf
+  cancel-in-progress: true
+
+jobs:
+  pdf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pandoc and XeLaTeX
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pandoc texlive-xetex \
+            texlive-latex-extra texlive-fonts-recommended lmodern
+
+      - name: Build PDF
+        run: tools/build-pdf.sh
+
+      - name: Commit PDF if it changed
+        run: |
+          if [[ -n "$(git status --porcelain -- '*.pdf')" ]]; then
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -- '*.pdf'
+            git commit -m "Rebuild lab PDF [skip ci]"
+            git push
+          else
+            echo "PDF unchanged."
+          fi

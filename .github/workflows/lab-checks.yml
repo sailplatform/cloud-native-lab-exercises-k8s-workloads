@@ -1,0 +1,37 @@
+# Fast checks on every pull request: scripts parse, pass shellcheck, are executable,
+# and no copy-paste command in the markdown has a comment after a line continuation.
+name: lab-checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: bash -n (syntax)
+        run: |
+          find . -name '*.bash' -o -name '*.sh' | grep -v '^./.git/' | while read -r f; do
+            bash -n "$f" || exit 1
+          done
+
+      - name: shellcheck
+        run: |
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          find . \( -name '*.bash' -o -name '*.sh' \) -not -path './.git/*' -print0 \
+            | xargs -0 shellcheck -x -S warning
+
+      - name: scripts are executable
+        run: |
+          bad=$(find . -path ./.git -prune -o \( -name 'setup.bash' -o -name 'validate.bash' -o -name 'cleanup.bash' -o -name 'build-pdf.sh' \) ! -perm -u+x -print)
+          if [[ -n "$bad" ]]; then echo "Not executable (git update-index --chmod=+x):"; echo "$bad"; exit 1; fi
+
+      - name: no comment after a line continuation in markdown code
+        run: |
+          if grep -rnE '\\[[:space:]]+#' --include='*.md' .; then
+            echo "A comment after '\\' ends the command early when pasted. Put the comment on its own line."
+            exit 1
+          fi

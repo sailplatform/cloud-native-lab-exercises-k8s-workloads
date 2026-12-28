@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# ============================================================================
+#  validate.bash — Workloads Q2: Deploy a Sentiment Analysis API
+# ============================================================================
+#  Prints PASS or FAIL for each requirement in problem.md. The exit code is the
+#  number of failed checks (0 = all passed).
+#
+#  This script only READS: your files, the registry (az acr ... show-tags) and
+#  the cluster (kubectl get). To call your app it runs a short Python command
+#  inside one of your pods (kubectl exec). It never changes anything.
+# ============================================================================
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Find lab-config.sh in this folder or a parent folder, and load it.
+find_config() {
+  local dir="$SCRIPT_DIR"
+  while [[ "$dir" != "/" ]]; do
+    if [[ -f "$dir/lab-config.sh" ]]; then echo "$dir/lab-config.sh"; return 0; fi
+    dir="$(dirname "$dir")"
+  done
+  return 1
+}
+CONFIG="$(find_config)" || { echo "ERROR: could not find lab-config.sh" >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$CONFIG"
+
+WORK="$(lab_workdir wl02)"
+NS="$(lab_namespace wl02)"
+ACR="$(lab_acr_name)"
+SERVER="$ACR.azurecr.io"
+
+# dep <name> <jsonpath>: read one field of a deployment in this question's namespace.
+dep() { lab_kubectl -n "$NS" get deployment "$1" -o jsonpath="$2"; }
+
+# has_tag <repository> <tag>: the registry has this image.
+has_tag() { az acr repository show-tags --name "$ACR" --repository "$1" -o tsv 2>/dev/null | grep -qx "$2"; }
+
+# pod_get <deployment> <path>: call the app from INSIDE one of its pods and print the reply.
+pod_get() {
+  lab_kubectl -n "$NS" exec "deploy/$1" -- python -c \
+    "import urllib.request; print(urllib.request.urlopen('http://localhost:8000$2', timeout=30).read().decode())"
+}
+
+# pod_predict <deployment> <text>: POST {"text": ...} to /predict inside a pod; print the label.
+pod_predict() {
+  lab_kubectl -n "$NS" exec "deploy/$1" -- python -c "
+import json, sys, urllib.request
+req = urllib.request.Request('http://localhost:8000/predict', data=json.dumps({'text': sys.argv[1]}).encode(),
+                             headers={'Content-Type': 'application/json'})
+print(json.loads(urllib.request.urlopen(req, timeout=60).read())['label'])" "$2"
+}
+
+IMAGE="$SERVER/wl02/sentiment-api:1.0.0"
+
+echo "======================================================"
+echo " Checking Workloads Q2: Deploy a Sentiment Analysis API"
+echo "   Namespace: $NS   Image: $IMAGE"
+echo "======================================================"
+
+no_blanks() { [[ -f "$WORK/sentiment-api/Dockerfile" ]] && ! grep -q '____' "$WORK/sentiment-api/Dockerfile"; }
+
+# 1. The Dockerfile is complete
+check "sentiment-api/Dockerfile has no blanks (____) left" \
+  no_blanks
+
+# 2. The image is in the registry
+check "Registry has the image wl02/sentiment-api:1.0.0" \
+  has_tag wl02/sentiment-api 1.0.0
+
+# 3. The manifest file
+check "Your manifest is saved as deployment.yaml in the work folder" \
+  test -f "$WORK/deployment.yaml"
+
+# 4. The deployment and its image
+check_eq "Deployment sentiment-api in namespace $NS runs your image" "$IMAGE" \
+  dep sentiment-api '{.spec.template.spec.containers[0].image}'
+
+# 5. Resource requests
+check_eq "The container requests 250m CPU and 1Gi memory" "250m 1Gi" \
+  dep sentiment-api '{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory}'
+
+# 6. Memory limit
+check_eq "The container's memory limit is 2Gi" "2Gi" \
+  dep sentiment-api '{.spec.template.spec.containers[0].resources.limits.memory}'
+
+# 7. Ready
+check_eq "1 replica is ready" "1/1" \
+  dep sentiment-api '{.status.readyReplicas}/{.spec.replicas}'
+
+# 8. The model answers
+check_eq "POST /predict \"I love this course\" returns POSITIVE" "POSITIVE" \
+  pod_predict sentiment-api "I love this course"
+
+lab_summary

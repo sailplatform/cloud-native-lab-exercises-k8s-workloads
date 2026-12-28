@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: banking-api
+  namespace: wl03
+  labels:
+    app: banking-api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: banking-api
+  template:
+    metadata:
+      labels:
+        app: banking-api
+    spec:
+      containers:
+      - name: banking-api
+        image: ACR_SERVER/wl03/banking-api:1.0.0
+        ports:
+        - containerPort: 8000

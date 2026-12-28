@@ -1,0 +1,36 @@
+[project]
+name = "emotion-api"
+version = "0.1.0"
+description = "An API that detects the main emotion in a piece of text."
+readme = "README.md"
+requires-python = ">=3.15,<3.16"
+dependencies = [
+    "fastapi[standard] (>=0.168.1,<0.169.0)",
+    "transformers (>=5.27,<6)",
+    "torch (>=2.15,<3)",
+]
+
+[tool.poetry]
+packages = [{include = "emotion_api", from = "src"}]
+
+# Get PyTorch's small CPU-only build on Linux (the jumpbox and the container).
+# PyPI's Linux build includes GPU libraries and is several GB larger.
+[tool.poetry.dependencies]
+torch = [
+    { markers = "sys_platform == 'linux'", source = "pytorch-cpu" },
+    { markers = "sys_platform != 'linux'", source = "pypi" },
+]
+
+[[tool.poetry.source]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+priority = "explicit"
+
+[dependency-groups]
+dev = [
+    "pytest (>=9.2,<10)",
+]
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"

@@ -1,0 +1,13 @@
+# Our local virtual environment. The image builds its own.
+.venv/
+
+# Tests aren't needed to run the app
+tests/
+
+# Python and tool caches
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Version control
+.git/
